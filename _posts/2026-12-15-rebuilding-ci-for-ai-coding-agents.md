@@ -77,14 +77,7 @@ From there, I wanted to see where the remaining 21.6 seconds were going.
 
 My integration tests talk to real dependencies through [Testcontainers](https://testcontainers.com/): PostgreSQL, Valkey, RustFS, and Chromium. Even with cached Docker images, creating containers, waiting for readiness checks, and applying database schemas on every run takes several seconds.
 
-Because Render supports runtime snapshots (which capture memory and running processes along with disk state), I tried starting the infrastructure once and snapshotting it while it was already running.
-
-I added services one by one:
-
-- **PostgreSQL:** Start one container, apply `schema.sql` once to `worker_0`, and clone it with `createdb -T` into `worker_1`, `worker_2`, and `worker_3` before any tests connect.
-- **Valkey:** One running container, using logical databases 0 through 3 to isolate the four workers.
-- **RustFS:** One running container, with separate bucket prefixes per worker (`worker-0` through `worker-3`, 12 buckets total).
-- **Chromium:** Installed with its system dependencies.
+Because Render supports runtime snapshots (which capture memory and running processes along with disk state), I started the infrastructure once, applied `schema.sql` to `worker_0`, cloned it with `createdb -T` into `worker_1` through `worker_3`, isolated each worker's Valkey DB and RustFS bucket prefix, and snapshotted everything while it was already running:
 
 ```mermaid
 flowchart TD
@@ -125,15 +118,7 @@ flowchart TD
     upload --> verify
 ```
 
-If the base64-encoded delta is under 96 KiB (safely below Linux's 128 KiB per-environment-variable limit), I skip file uploads completely and pass the delta in the sandbox environment at creation time. Inside the VM, the script reconstructs the tar and checks its SHA-256 digest.
-
-In a representative run:
-
-| Payload per sandbox | Size |
-|---|---:|
-| Full compressed archive | 768 KiB |
-| Zstd dictionary delta | 3,084 bytes |
-| Reduction | ~99.6% |
+If the base64-encoded delta is under 96 KiB (safely below Linux's 128 KiB per-environment-variable limit), I skip file uploads completely and pass the delta in the sandbox environment at creation time. Inside the VM, the script reconstructs the tar and checks its SHA-256 digest. In a representative run, that shrank the per-sandbox payload from 768 KiB to 3,084 bytes (a ~99.6% reduction).
 
 If uncommitted changes push the delta past 96 KiB, the script checks whether refreshing the snapshot's base from a newer `HEAD` fixes it. If the local diff itself is huge, it falls back to a full upload. No extra storage service is needed.
 
@@ -158,14 +143,7 @@ At 17.1s, the unit suite (14.8s) was the slowest part of the run.
 
 My rough math looked promising: about 2 seconds of sandbox overhead and 12 seconds of running tests. Splitting the unit suite across two `8c-16g` machines (12 workers instead of 6) seemed like it should bring that down to around 8 seconds.
 
-When I benchmarked it, the numbers told a different story:
-
-| Configuration | Median unit suite |
-|---|---:|
-| 1 machine × 6 workers | 14.19s |
-| 2 machines × 6 workers | 12.32s |
-
-Doubling the machines gave only a 13% improvement.
+When I benchmarked it, the numbers told a different story: the median unit suite only dropped from 14.19s (1 machine × 6 workers) to 12.32s (2 machines × 6 workers). Doubling the machines gave just a 13% improvement.
 
 Instrumenting pytest's phases explained why:
 
@@ -190,12 +168,7 @@ One detail mattered here: because the Zstd delta trick normalizes tar timestamps
 
 ### Sharding unit files before collection
 
-Originally, all six unit workers collected all 1,585 tests and sliced `items[index::workers]`. Instead, I split the 102 unit test files deterministically across the six workers before starting pytest, and asserted at the end that the merged worker inventories contained all 1,585 unique test IDs with no duplicates or missing tests:
-
-```text
-Before: 6 workers × collect all 102 files -> run ~1/6 of tests each
-After:  6 workers × collect 17 files      -> run all tests in those files
-```
+Originally, all six unit workers collected all 1,585 tests and sliced `items[index::workers]`. Instead, I split the 102 unit test files deterministically across the six workers before starting pytest (17 files each) and asserted at the end that the merged worker inventories contained all 1,585 unique test IDs with no duplicates or missing tests.
 
 The paired benchmark gave an unexpected result:
 
@@ -241,15 +214,7 @@ There are two small caveats with this pattern:
 
 I applied the same pattern to the other heavy collaborators (`asyncpg.Connection`, AI `Agent` instances, Auth0 clients, and ETL dependencies) and added a short note in `tests/AGENTS.md` so future agent-written tests follow it too.
 
-The unit suite dropped sharply:
-
-| Stage | Median unit suite |
-|---|---:|
-| File-level sharding | 12.39s |
-| Reusable Valkey mocks | ~10.9s |
-| Reusable mocks across ETL & auth | 9.14s |
-
-At 9.1 seconds, the unit suite was no longer the bottleneck; Playwright browser tests (11.9s) took over that spot.
+The median unit suite dropped sharply: from 12.39s with file-level sharding, to ~10.9s after reusing Valkey mocks, down to 9.14s across ETL and auth. At 9.1 seconds, the unit suite was no longer the bottleneck; Playwright browser tests (11.9s) took over that spot.
 
 I do realize the irony here. None of this mock optimization needed remote workers, runtime snapshots, or Zstd dictionaries. I could have fixed these tests locally without touching a single cloud VM, and there are almost certainly more plain old test optimizations still sitting in the codebase. Building a small distributed CI runner just happened to be the roundabout way I finally profiled my own tests.
 
@@ -305,17 +270,12 @@ For cost, earlier Linux cgroup CPU measurements inside the sandboxes put active 
 
 ### What I intentionally left out
 
-I skipped a few options to keep the setup small and close to how Python runs in production:
-
-- External B2 storage and Render shared filesystems (snapshots already carried the base archive).
-- Two machines for unit tests, 12 unit workers, or 6 integration workers (diminishing returns for the extra compute).
-- Pre-forking after pytest collection, subinterpreters, or custom GC/threading tweaks (too far from production runtime behavior).
-- A historical test-duration scheduler (fixing the slow mocks removed the imbalance without adding state to maintain).
+To keep the runner small and close to how Python behaves in production, I also skipped pre-forking after pytest collection, subinterpreters, custom GC or threading tweaks, and a historical test-duration scheduler (fixing the slow mocks removed the worker imbalance without adding state to maintain).
 
 ## Takeaways
 
-1. **Snapshot live services when you can.** Booting databases and applying schemas before taking the snapshot eliminated container startup during test runs.
+1. **Snapshot live services when you can.** Pre-booting databases and applying schemas eliminated container startup during test runs.
 2. **A previous archive makes a good compression dictionary.** Zstd dictionaries with fixed tar timestamps shrank a 768 KiB upload to a 3 KiB environment variable.
-3. **Track CPU time and wall time separately.** Looking only at wall time would have made me revert file-level sharding. Seeing CPU drop 17% while wall time rose 0.5s pointed straight to the straggler file.
-4. **Profile your tests before buying 32 cores.** Running `create_autospec` on large client classes in every test can cost far more than the code under test, and you do not need cloud infrastructure to fix it.
-5. **Follow the current bottleneck.** Cloud VMs, container startup, transatlantic uploads, pytest collection, and Python mocks each took a turn at the top of the profile. Fixing one just made the next one visible.
+3. **Track CPU time and wall time separately.** Seeing CPU drop 17% while wall time rose 0.5s pointed straight to the straggler file instead of hiding behind a revert.
+4. **Profile your tests before buying 32 cores.** Setup overhead, heavy fixtures, and repeated mock creation can easily cost more than the code under test, and fixing them needs zero cloud VMs.
+5. **Follow the current bottleneck.** Fixing VMs, container startup, uploads, pytest collection, and Python mocks each revealed the next slowest link.
