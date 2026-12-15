@@ -1,0 +1,34 @@
+---
+---
+
+@import "minima";
+
+.header-social-link {
+  float: left;
+  margin-left: 16px;
+  height: $base-line-height * $base-font-size * 2.25;
+  display: inline-flex;
+  align-items: center;
+  color: $grey-color;
+  @include relative-font-size(0.9375);
+  text-decoration: none;
+
+  &:visited {
+    color: $grey-color;
+  }
+
+  &:hover {
+    color: $text-color;
+    text-decoration: underline;
+
+    .svg-icon {
+      fill: $text-color;
+    }
+  }
+
+  .svg-icon {
+    flex-shrink: 0;
+    padding-right: 4px;
+    vertical-align: middle;
+  }
+}
