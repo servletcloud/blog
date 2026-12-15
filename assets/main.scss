@@ -32,3 +32,15 @@
     vertical-align: middle;
   }
 }
+
+.mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 24px 0;
+  overflow-x: auto;
+
+  svg {
+    max-width: 100%;
+    height: auto;
+  }
+}
