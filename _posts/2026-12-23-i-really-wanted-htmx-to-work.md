@@ -121,15 +121,21 @@ hx-target="#sections"
 hx-swap="outerHTML"
 ```
 
-I told HTMX to replace both sections after each change. That made my job easier. For example, you could move a note to another section using a dropdown menu. If you renamed Home to Personal, the new name had to appear in those menus too. Rendering both sections again took care of that.
+I told HTMX to replace both sections after each change. The controls for each note depended on the whole list.
+
+For example, every note editor had a dropdown for moving the note to another section. Rename Home to Personal and the dropdowns in Work had to change too.
+
+Even the length of the name mattered. All the notes and section names shared one character limit. If you had four characters left, renaming Home to Personal used all four. The Add button would disappear from both sections.
+
+So after each change, Python read the latest data from the database and rendered both sections again.
 
 There was one small problem. Your half-written note in Work wasn't in the database. The only copy was in the text box I'd just told HTMX to replace.
 
-I could have updated just the heading and the dropdown menus, like I did with the list filters. But for every action, I'd have to decide which parts of the page to update and which to leave alone.
+I could have sent smaller HTML updates, as I did with the list filters. But even for a simple rename, I'd have to check the heading, every dropdown, the character count, and the Add buttons.
 
 So I wrote `confirmDiscard()`. Before each request, it checked the other forms HTMX was about to replace. If you'd changed any text or dates, it asked if you wanted to discard those changes.
 
-That's when I decided to switch. **I was asking you to delete your draft because it was easier for me to replace both sections.**
+That's when I decided to switch. Renaming Home really did affect Work. **But why should you have to choose between saving the new name and keeping your draft?**
 
 ## Why the Draft Survives
 
