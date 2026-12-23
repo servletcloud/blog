@@ -131,7 +131,7 @@ So after each change, Python read the latest data from the database and rendered
 
 There was one small problem. Your half-written note in Work wasn't in the database. The only copy was in the text box I'd just told HTMX to replace.
 
-I could have sent smaller HTML updates, as I did with the list filters. But even for a simple rename, I'd have to check the heading, every dropdown, the character count, and the Add buttons.
+I could have updated smaller parts of the page. But for every change, I'd have to keep track of all the places that used the same data. If I missed one, you'd see old information. If I replaced too much, you could lose what you were typing.
 
 So I wrote `confirmDiscard()`. Before each request, it checked the other forms HTMX was about to replace. If you'd changed any text or dates, it asked if you wanted to discard those changes.
 
