@@ -6,15 +6,15 @@ mermaid: true
 
 A few days ago, I wrote a function called `confirmDiscard()`.
 
-In a project I'm working on, you can organize notes into Spaces. Say you have one for Work and another for Home.
+Imagine a page with two sections, Work and Home. Each has its own settings and a form for adding notes.
 
-You start writing a note in Work. Before you finish, you click Pause on Home. A dialog appears.
+You start writing a note in Work. Before you finish, you rename Home to Personal and click Save. A dialog appears.
 
 > You have unsaved changes in another form. Discard them to continue?
 
 I even wrote a Playwright test to make sure the dialog appeared. The test passed.
 
-But why should you have to finish a note in Work just to pause Home?
+But why should renaming Home delete a half-written note in Work?
 
 ## Why I Chose HTMX
 
@@ -56,21 +56,21 @@ Alpine could have shown "Copied!" as soon as it knew the copy had worked. Why wa
 
 ## Where the Complexity Went
 
-By the time I added Spaces, my little browser script, `app.ts`, had grown to 465 lines. It displayed local times, copied links, restored the scroll position, and managed keyboard focus.
+By the time I built that page, my little browser script, `app.ts`, had grown to 465 lines. It displayed local times, copied links, restored the scroll position, and managed keyboard focus.
 
 I'd need much of that code with any framework. What surprised me was how often a small change meant editing JavaScript, CSS, templates, and Python.
 
 Here's a summary of three commits I made in 26 minutes on December 18.
 
-* **16:04** Add the Spaces UI and database schema
+* **16:04** Add the page and its database schema
 * **16:13** Show progress and disable buttons during HTMX requests
 * **16:30** Fix which buttons get disabled and when the progress indicator appears
 
 ### My Python handlers knew the DOM IDs
 
-Mustache keeps most of the logic out of templates, so I put it in Python. I wrote classes like `_SpaceViewState` and `_NoteFormViewState` to track which forms were open, which options were selected, and where to show errors.
+Mustache keeps most of the logic out of templates, so I put it in Python. I wrote classes like `_NoteFormViewState` to track which forms were open, which options were selected, and where to show errors.
 
-A different template engine could have saved me some work. But say the server rejected a new name for a Space. I wanted to keep the form open, keep the name you'd typed, and show the error below it. Here's what my Starlette handler returned.
+A different template engine could have saved me some work. But say the server rejected the new name for a section. I wanted to keep the form open, keep the name you'd typed, and show the error below it. Here's what my Starlette handler returned. I've simplified a few names in the examples.
 
 ```python
 return HTMLResponse(
@@ -83,11 +83,11 @@ return HTMLResponse(
 )
 ```
 
-Python had to know the exact ID of the HTML element for the error message. It built that ID with `f"edit-space-error-{space_id}"`. I used `200` because I'd set up HTMX to skip HTML updates on `4xx` responses.
+Python had to know the exact ID of the HTML element for the error message. It built that ID with `f"edit-section-error-{section_id}"`. I used `200` because I'd set up HTMX to skip HTML updates on `4xx` responses.
 
 I still had an API to maintain. Part of it was a set of CSS selectors.
 
-Here's how HTMX 4.0.2 updated the list, its subtitle, and a button when you changed a filter. I've simplified a few names in the examples.
+Here's how HTMX 4.0.2 updated the list, its subtitle, and a button when you changed a filter.
 
 ```html
 hx-target="#results"
@@ -114,41 +114,41 @@ In my case, I also had to read the Python handler, the view builder, the templat
 
 ## Back to That Unfinished Note
 
-Remember the Pause button? Its form had these two lines.
+Remember what happened when you tried to rename Home? The form had these two lines.
 
 ```html
-hx-target="#spaces"
+hx-target="#sections"
 hx-swap="outerHTML"
 ```
 
-I told HTMX to replace the whole list of Spaces after each change. That made my job easier. Pausing one Space could show a warning at the top of the page. Renaming a Space changed the dropdown menus in other forms. To keep everything up to date, I just read the latest data from the database and rendered the list again.
+I told HTMX to replace both sections after each change. That made my job easier. For example, you could move a note to another section using a dropdown menu. If you renamed Home to Personal, the new name had to appear in those menus too. Rendering both sections again took care of that.
 
 There was one small problem. Your half-written note in Work wasn't in the database. The only copy was in the text box I'd just told HTMX to replace.
 
-I could have updated just Home and the warning, like I did with the list filters. But for every action, I'd have to decide which parts of the page to update and which to leave alone.
+I could have updated just the heading and the dropdown menus, like I did with the list filters. But for every action, I'd have to decide which parts of the page to update and which to leave alone.
 
 So I wrote `confirmDiscard()`. Before each request, it checked the other forms HTMX was about to replace. If you'd changed any text or dates, it asked if you wanted to discard those changes.
 
-That's when I decided to switch. **I was asking you to delete your draft because it was easier for me to replace the whole list.**
+That's when I decided to switch. **I was asking you to delete your draft because it was easier for me to replace both sections.**
 
 ## Why the Draft Survives
 
 I switched to Vue for the pages that require a login. Let's try the same thing again.
 
-Say you type "Ask Sam about Friday" in Work, then pause Home. The server still sends back the full list of Spaces, this time as JSON. It still has no idea what you just typed.
+Say you type "Ask Sam about Friday" in Work, then rename Home to Personal. The server still sends back both sections, this time as JSON. It still has no idea what you just typed in Work.
 
-Before, I told HTMX to replace the whole list, including the text box in Work. Now Vue uses each Space's ID to match it to the one already on screen. It can mark Home as paused and leave the text box in Work alone.
+Each section has an ID that stays the same even when its name changes. Vue uses that ID to recognize the section already on screen. It can update the heading and the dropdown menus without replacing the text box in Work.
 
-I also changed when the form reads the saved text. It does that **only when you open the note**. After that, it keeps what you type, even if the server sends the list again.
+I also changed when the form reads the saved text. It does that **only when you open the note**. After that, it keeps what you type, even if the server sends both sections again.
 
 I could easily have made the same mistake in Vue. In fact, I spent part of the next day fixing other bugs where drafts disappeared or the cursor jumped to another field.
 
-My old Playwright test checked that the warning appeared. The new one starts a note in Work, pauses both Spaces, and checks that the text is still there.
+My old Playwright test checked that the warning appeared. The new one starts a note in Work, changes settings in both sections, and checks that the text is still there.
 
 Today I have Vite, TypeScript, Vue Router, a JSON API, a client-side cache, and a second test runner. Almost everything I wanted to avoid when I started.
 
 I still deploy a single Docker image.
 
-And when you pause Home halfway through writing a note in Work, nothing happens to your note.
+And when you rename Home halfway through writing a note in Work, nothing happens to your note.
 
 I wish I'd understood sooner that this was the kind of simplicity I wanted.
