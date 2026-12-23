@@ -131,27 +131,19 @@ So I wrote `confirmDiscard()`. Before each request, it checked the other forms H
 
 That's when I decided to switch. **I was asking you to delete your draft because it was easier for me to replace the whole list.**
 
-## What Changed When I Switched to Vue
+## Why the Draft Survives
 
-I switched to Vue for the pages that require a login. My favorite part is that **the server still sends back all the Spaces when you pause one.**
+I switched to Vue for the pages that require a login. Let's try the same thing again.
 
-Now it sends JSON. Vue uses each Space's ID to match it to the right component. It can update Home and keep the editor in Work open.
+Say you type "Ask Sam about Friday" in Work, then pause Home. The server still sends back the full list of Spaces, this time as JSON. It still has no idea what you just typed.
 
-When you open a note, `NoteForm.vue` reads the values from the server once. After that, the form keeps its own copy as you type.
+Before, I told HTMX to replace the whole list, including the text box in Work. Now Vue uses each Space's ID to match it to the one already on screen. It can mark Home as paused and leave the text box in Work alone.
 
-```typescript
-const text = ref(props.item?.text ?? "");
-const autoArchiveOn = ref(props.item?.autoArchiveOn ?? "");
-```
+I also changed when the form reads the saved text. It does that **only when you open the note**. After that, it keeps what you type, even if the server sends the list again.
 
-I could easily make the same mistake in Vue by copying the server values into the form on every update. In fact, I spent part of the next day fixing other bugs where drafts disappeared or a late response moved the cursor to another field.
+I could easily have made the same mistake in Vue. In fact, I spent part of the next day fixing other bugs where drafts disappeared or the cursor jumped to another field.
 
-I still use Playwright. My old test checked that if you clicked Cancel, you kept your note and the Space stayed active. The new test pauses both Spaces while you're writing a note. Once both requests finish, it checks that the note is still there.
-
-```python
-await expect(work_draft).to_be_visible()
-await expect(work_draft).to_have_value("Unsaved draft in Work")
-```
+My old Playwright test checked that the warning appeared. The new one starts a note in Work, pauses both Spaces, and checks that the text is still there.
 
 Today I have Vite, TypeScript, Vue Router, a JSON API, a client-side cache, and a second test runner. Almost everything I wanted to avoid when I started.
 
